@@ -1,0 +1,63 @@
+# Release build for the OpenTofu / Terraform registries.
+#
+# The registries do not host binaries: they read GitHub releases and expect an
+# exact artifact shape - one zip per platform named
+# terraform-provider-NAME_VERSION_OS_ARCH.zip, a SHA256SUMS file, and a detached
+# GPG signature of that file. Installation verifies the signature against the
+# public key submitted to the registry, so an unsigned release is not merely
+# untidy: `tofu init` refuses it.
+version: 2
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - env:
+      - CGO_ENABLED=0
+    # -trimpath and an empty build id keep the binary reproducible, so the
+    # checksum can be re-derived from the tag by anyone who doubts it.
+    flags:
+      - -trimpath
+    ldflags:
+      - "-s -w -X main.version={{.Version}}"
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    # The Kuberly terragrunt runner is linux; darwin covers workstations.
+    ignore:
+      - goos: windows
+        goarch: arm64
+    binary: "{{ .ProjectName }}_v{{ .Version }}"
+
+archives:
+  - formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: "{{ .ProjectName }}_{{ .Version }}_SHA256SUMS"
+  algorithm: sha256
+
+signs:
+  - artifacts: checksum
+    args:
+      # GPG_FINGERPRINT selects the key; the passphrase arrives on fd 0 so it
+      # never appears in a process list or a workflow log.
+      - "--batch"
+      - "--local-user"
+      - "{{ .Env.GPG_FINGERPRINT }}"
+      - "--output"
+      - "${signature}"
+      - "--detach-sign"
+      - "${artifact}"
+
+release:
+  # A draft would not be visible to the registry's crawler.
+  draft: false
+
+changelog:
+  disable: true

@@ -1,0 +1,47 @@
+# Tag-triggered release. The registries read GitHub releases, so this workflow is
+# the publishing mechanism: push v1.2.3, get signed artifacts.
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  goreleaser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # GoReleaser needs the full history to resolve the tag.
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify the build is sound before it is signed
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Import the signing key
+        uses: crazy-max/ghaction-import-gpg@v6
+        id: import_gpg
+        with:
+          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
+          passphrase: ${{ secrets.PASSPHRASE }}
+
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The fingerprint the import step resolved, not one pasted by hand -
+          # a mismatch here produces a release whose signature the registry
+          # cannot verify, and that failure only shows up at `tofu init`.
+          GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
